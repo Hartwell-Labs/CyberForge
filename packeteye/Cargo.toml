@@ -1,5 +1,5 @@
 [package]
-repository = "https://github.com/BartoszOsiej/CyberForge"
+repository = "https://github.com/Hartwell-Labs/CyberForge"
 name = "packeteye"
 version = "1.0.0"
 edition = "2021"

@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-REPO="BartoszOsiej/cybersec-tools"
+REPO="Hartwell-Labs/CyberForge"
 TAG="${1:?usage: ./verify.sh <tag>  e.g. ./verify.sh v0.4.5}"
 WORKDIR=".verify-${TAG}"
 IDENTITY="https://github.com/${REPO}/.github/workflows/build-release-matrix.yml@refs/tags/${TAG}"

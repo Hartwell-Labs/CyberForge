@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability, please report it via [GitHub Security Advisories](https://github.com/BartoszOsiej/cybersec-tools/security/advisories/new).
+If you discover a security vulnerability, please report it via [GitHub Security Advisories](https://github.com/Hartwell-Labs/CyberForge/security/advisories/new).
 
 **Do NOT** open a public issue for security vulnerabilities.
 

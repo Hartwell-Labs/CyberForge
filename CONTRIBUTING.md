@@ -5,7 +5,7 @@ Thanks for your interest in improving these security tools!
 ## Quick Start
 
 ```bash
-git clone https://github.com/BartoszOsiej/cybersec-tools.git
+git clone https://github.com/Hartwell-Labs/CyberForge.git
 cd cybersec-tools
 cargo build --release
 cargo test

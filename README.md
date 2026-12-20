@@ -24,13 +24,13 @@
 
 <div align="center">
 
-[![Typing SVG](https://readme-typing-svg.demolab.com/?font=JetBrains+Mono&weight=600&size=18&duration=3000&pause=1200&color=58A6FF&center=true&vCenter=true&width=600&height=45&lines=4%20Rust%20security%20tools%20%E2%80%94%20port%20scanner%2C%20web%20scanner%2C%20hash%20cracker%2C%20packet%20analyzer.%20Tokio%20async%2C%20crates.io)](https://github.com/BartoszOsiej/CyberForge)
+[![Typing SVG](https://readme-typing-svg.demolab.com/?font=JetBrains+Mono&weight=600&size=18&duration=3000&pause=1200&color=58A6FF&center=true&vCenter=true&width=600&height=45&lines=4%20Rust%20security%20tools%20%E2%80%94%20port%20scanner%2C%20web%20scanner%2C%20hash%20cracker%2C%20packet%20analyzer.%20Tokio%20async%2C%20crates.io)](https://github.com/Hartwell-Labs/CyberForge)
 
 </div># 🔒 Cybersec Tools
 
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](https://github.com/BartoszOsiej/CyberForge/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](https://github.com/Hartwell-Labs/CyberForge/blob/main/LICENSE)
 ![crates.io](https://img.shields.io/crates/v/netrecon?style=flat-square&label=netrecon&logo=rust)
 ![crates.io](https://img.shields.io/crates/v/shadowscan?style=flat-square&label=shadowscan&logo=rust)
 ![crates.io](https://img.shields.io/crates/v/hashsleuth?style=flat-square&label=hashsleuth&logo=rust)
@@ -40,7 +40,7 @@
 **A Rust workspace of four small, single-purpose security tools — network
 reconnaissance, web scanning, hash analysis, and packet inspection.**
 
-> 🇵🇱 [Wersja polska](README.pl.md) · [Documentation](https://bartoszosiej.github.io/Docs/projects/cybersec-tools/)
+> 🇵🇱 [Wersja polska](README.pl.md) · [Documentation](https://hartwell-labs.pl/CyberForge/)
 
 ---
 
@@ -88,7 +88,7 @@ cybersec-tools/
 cargo install netrecon shadowscan hashsleuth packeteye
 
 # Or build from source
-git clone https://github.com/BartoszOsiej/CyberForge.git
+git clone https://github.com/Hartwell-Labs/CyberForge.git
 cd cybersec-tools
 cargo build --release
 

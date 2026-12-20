@@ -31,5 +31,5 @@
   <text x="640" y="480" font-family="monospace" font-size="20" fill="#484f58" text-anchor="middle">crates.io · Docker GHCR · OpenSSF Scorecard</text>
   
   <rect x="280" y="520" width="720" height="2" fill="url(#accent)" opacity="0.5"/>
-  <text x="640" y="560" font-family="system-ui, sans-serif" font-size="18" fill="#484f58" text-anchor="middle">github.com/BartoszOsiej/cybersec-tools</text>
+  <text x="640" y="560" font-family="system-ui, sans-serif" font-size="18" fill="#484f58" text-anchor="middle">github.com/Hartwell-Labs/CyberForge</text>
 </svg>

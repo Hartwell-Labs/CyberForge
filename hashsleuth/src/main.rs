@@ -2,14 +2,15 @@
 //!
 //! Modes:
 //!   identify  <hash>          — fingerprint the hash type
-//!   dict      <hash> <file>   — parallel dictionary attack (MD5/SHA1/SHA256)
-//!   brute     <hash> <charset> <maxlen> — masked brute force (MD5/SHA1/SHA256)
+//!   dict      <hash> <file>   — parallel dictionary attack (MD5/SHA-1/SHA-2 family)
+//!   brute     <hash> <charset> <maxlen> — brute force
+//!   mask      <hash> <mask>   — mask attack (?l ?u ?d ?s ?a ?h ??)
 
 use std::env;
 use std::fs;
 use std::io::BufRead;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -114,17 +115,117 @@ fn sha256_hex(data: &[u8]) -> String {
         .collect::<String>()
 }
 
+fn sha224_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha224};
+    let mut hasher = Sha224::new();
+    hasher.update(data);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+}
+
+fn sha384_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha384};
+    let mut hasher = Sha384::new();
+    hasher.update(data);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+}
+
+fn sha512_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha512};
+    let mut hasher = Sha512::new();
+    hasher.update(data);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+}
+
 /// Which algorithms to try for a given target.
 fn hash_with(algo: &str, data: &[u8]) -> String {
     match algo {
         "md5" => md5_hex(data),
         "sha1" => sha1_hex(data),
+        "sha224" => sha224_hex(data),
         "sha256" => sha256_hex(data),
-        _ => unreachable!(),
+        "sha384" => sha384_hex(data),
+        "sha512" => sha512_hex(data),
+        _ => unreachable!("unsupported algo: {algo}"),
     }
 }
 
-fn dict_mode(target: &str, wordlist: &str, algo: &str) {
+const ALGOS: &[&str] = &["md5", "sha1", "sha224", "sha256", "sha384", "sha512"];
+
+/// Pick a default algorithm from the hex digest length.
+fn default_algo(hash: &str) -> Option<&'static str> {
+    match hash.trim().len() {
+        32 => Some("md5"),
+        40 => Some("sha1"),
+        56 => Some("sha224"),
+        64 => Some("sha256"),
+        96 => Some("sha384"),
+        128 => Some("sha512"),
+        _ => None,
+    }
+}
+
+/// Parse `--algo` and `--threads` options shared by crack modes.
+fn parse_crack_options(args: &[String], start: usize, hash: &str) -> (String, usize) {
+    let mut algo = String::new();
+    let mut threads = num_cpus::get().clamp(2, 32);
+    let mut i = start;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--algo" => {
+                if let Some(a) = args.get(i + 1) {
+                    algo = a.to_lowercase();
+                }
+                i += 1;
+            }
+            "--threads" => {
+                if let Some(t) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) {
+                    threads = t;
+                }
+                i += 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if algo.is_empty() {
+        match default_algo(hash) {
+            Some(a) => {
+                println!("[*] auto-detected algo: {a}");
+                algo = a.to_string();
+            }
+            None => {
+                eprintln!(
+                    "error: cannot auto-detect algo for len {}; pass --algo ({})",
+                    hash.trim().len(),
+                    ALGOS.join("|")
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+    if !ALGOS.contains(&algo.as_str()) {
+        eprintln!(
+            "error: unsupported algo '{algo}'; choose one of {}",
+            ALGOS.join(", ")
+        );
+        std::process::exit(1);
+    }
+    (algo, threads.clamp(1, 256))
+}
+
+fn dict_mode(target: &str, wordlist: &str, algo: &str, threads: usize) {
     let file = match fs::File::open(wordlist) {
         Ok(f) => f,
         Err(e) => {
@@ -132,48 +233,54 @@ fn dict_mode(target: &str, wordlist: &str, algo: &str) {
             std::process::exit(1);
         }
     };
-    let reader = std::io::BufReader::new(file);
+    let reader = Arc::new(Mutex::new(std::io::BufReader::new(file).lines()));
     let start = Instant::now();
     let found = Arc::new(AtomicBool::new(false));
-    let target_arc = target.to_string();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let target_arc = target.trim().to_lowercase();
+    let algo_arc = algo.to_string();
+    let workers = threads.clamp(1, 256);
 
-    let workers = num_cpus::get().clamp(2, 32);
     let mut handles = Vec::new();
-    let mut seen = 0usize;
-    for line in reader.lines() {
-        if found.load(Ordering::Relaxed) {
-            break;
-        }
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-        let candidate = line.trim();
-        if candidate.is_empty() {
-            continue;
-        }
-        seen += 1;
+    for _ in 0..workers {
+        let reader = reader.clone();
         let found = found.clone();
+        let seen = seen.clone();
         let target = target_arc.clone();
-        let algo = algo.to_string();
-        let candidate = candidate.to_string();
+        let algo = algo_arc.clone();
         handles.push(thread::spawn(move || {
-            if !found.load(Ordering::Relaxed) && hash_with(&algo, candidate.as_bytes()) == target {
-                println!("[+] FOUND: {candidate}");
-                found.store(true, Ordering::Relaxed);
+            loop {
+                if found.load(Ordering::Relaxed) {
+                    return;
+                }
+                let next = {
+                    let mut lines = reader.lock().unwrap();
+                    lines.next()
+                };
+                let line = match next {
+                    Some(Ok(l)) => l,
+                    Some(Err(_)) | None => return,
+                };
+                let candidate = line.trim();
+                if candidate.is_empty() {
+                    continue;
+                }
+                seen.fetch_add(1, Ordering::Relaxed);
+                if hash_with(&algo, candidate.as_bytes()) == target {
+                    println!("[+] FOUND: {candidate}");
+                    found.store(true, Ordering::Relaxed);
+                    return;
+                }
             }
         }));
-        if handles.len() >= workers {
-            let h = handles.remove(0);
-            let _ = h.join();
-        }
     }
     for h in handles {
         let _ = h.join();
     }
     if !found.load(Ordering::Relaxed) {
         println!(
-            "[-] not found in {seen} words ({:.2}s)",
+            "[-] not found in {} words ({:.2}s)",
+            seen.load(Ordering::Relaxed),
             start.elapsed().as_secs_f32()
         );
     } else {
@@ -181,7 +288,7 @@ fn dict_mode(target: &str, wordlist: &str, algo: &str) {
     }
 }
 
-fn brute_mode(target: &str, charset: &str, max_len: usize, algo: &str) {
+fn brute_mode(target: &str, charset: &str, max_len: usize, algo: &str, threads: usize) {
     println!(
         "[*] HashSleuth {VERSION} | brute force | algo={algo} | charset=\"{charset}\" | maxlen={max_len}"
     );
@@ -193,9 +300,9 @@ fn brute_mode(target: &str, charset: &str, max_len: usize, algo: &str) {
         eprintln!("error: non-empty charset and maxlen >= 1 required");
         std::process::exit(1);
     }
-    let workers = num_cpus::get().clamp(2, 32);
+    let workers = threads.clamp(1, 256);
     let mut handles = Vec::new();
-    let target_arc = target.to_string();
+    let target_arc = target.trim().to_lowercase();
     let algo_arc = algo.to_string();
 
     // Parallelize across the first character of the first length.
@@ -253,6 +360,118 @@ fn brute_mode(target: &str, charset: &str, max_len: usize, algo: &str) {
     }
 }
 
+/// Split a mask into per-position character sets.
+/// Tokens: ?l lowercase, ?u uppercase, ?d digits, ?s symbols, ?a alnum,
+/// ?h lowercase hex, ?? literal '?'. Any other character is a literal.
+fn parse_mask(mask: &str) -> Result<Vec<Vec<char>>, String> {
+    const LOWER: &str = "abcdefghijklmnopqrstuvwxyz";
+    const UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const DIGITS: &str = "0123456789";
+    const SYMBOLS: &str = "!@#$%^&*()-_=+[]{};:,.<>/?|~";
+    let mut out = Vec::new();
+    let mut it = mask.chars().peekable();
+    while let Some(c) = it.next() {
+        if c != '?' {
+            out.push(vec![c]);
+            continue;
+        }
+        let token = it
+            .next()
+            .ok_or_else(|| "mask ends with a dangling '?' (use ?? for a literal ?)".to_string())?;
+        let chars: Vec<char> = match token {
+            'l' => LOWER.chars().collect(),
+            'u' => UPPER.chars().collect(),
+            'd' => DIGITS.chars().collect(),
+            's' => SYMBOLS.chars().collect(),
+            'a' => LOWER
+                .chars()
+                .chain(UPPER.chars())
+                .chain(DIGITS.chars())
+                .collect(),
+            'h' => "0123456789abcdef".chars().collect(),
+            '?' => vec!['?'],
+            other => return Err(format!("unknown mask token '?{other}'")),
+        };
+        out.push(chars);
+    }
+    if out.is_empty() {
+        return Err("empty mask".into());
+    }
+    Ok(out)
+}
+
+fn mask_mode(target: &str, mask: &str, algo: &str, threads: usize) {
+    let positions = match parse_mask(mask) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let total: usize = match positions
+        .iter()
+        .try_fold(1usize, |acc, chars| acc.checked_mul(chars.len()))
+    {
+        Some(t) if t <= 100_000_000 => t,
+        _ => {
+            eprintln!("error: mask search space too large (>100M candidates)");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "[*] HashSleuth {VERSION} | mask | algo={algo} | mask=\"{mask}\" | candidates={total}"
+    );
+    println!("[*] target: {target}");
+    let start = Instant::now();
+    let found = Arc::new(AtomicBool::new(false));
+    let workers = threads.clamp(1, 256);
+    let target_arc = target.trim().to_lowercase();
+    let algo_arc = algo.to_string();
+    let positions = Arc::new(positions);
+
+    let mut handles = Vec::new();
+    for w in 0..workers {
+        let found = found.clone();
+        let target = target_arc.clone();
+        let algo = algo_arc.clone();
+        let positions = positions.clone();
+        handles.push(thread::spawn(move || {
+            let len = positions.len();
+            let mut buf = vec![' '; len];
+            let mut i = w;
+            while i < total {
+                if found.load(Ordering::Relaxed) {
+                    return;
+                }
+                let mut idx = i;
+                for pos in (0..len).rev() {
+                    let chars = &positions[pos];
+                    buf[pos] = chars[idx % chars.len()];
+                    idx /= chars.len();
+                }
+                let candidate: String = buf.iter().collect();
+                if hash_with(&algo, candidate.as_bytes()) == target {
+                    println!("[+] FOUND: {candidate}");
+                    found.store(true, Ordering::Relaxed);
+                    return;
+                }
+                i += workers;
+            }
+        }));
+    }
+    for h in handles {
+        let _ = h.join();
+    }
+    if found.load(Ordering::Relaxed) {
+        println!("[*] cracked in {:.2}s", start.elapsed().as_secs_f32());
+    } else {
+        println!(
+            "[-] not cracked ({total} candidates, {:.2}s)",
+            start.elapsed().as_secs_f32()
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "-V" || a == "--version") {
@@ -263,16 +482,22 @@ fn main() {
         println!(
             "HashSleuth {VERSION} — hash identification & password cracking\n\
              \n\
-             USAGE:\n  hashsleuth identify <hash>\n  hashsleuth dict <hash> <wordlist> [--algo md5|sha1|sha256]\n  hashsleuth brute <hash> <charset> <maxlen> [--algo md5|sha1|sha256]\n\
+             USAGE:\n  hashsleuth identify <hash>\n  hashsleuth dict <hash> <wordlist> [--algo ...] [--threads N]\n  hashsleuth brute <hash> <charset> <maxlen> [--algo ...] [--threads N]\n  hashsleuth mask <hash> <mask> [--algo ...] [--threads N]\n\
              \n\
-             EXAMPLES:\n  hashsleuth identify 5f4dcc3b5aa765d61d8327deb882cf99\n  hashsleuth dict 5f4dcc3b5aa765d61d8327deb882cf99 rockyou.txt\n  hashsleuth brute 5f4dcc3b5aa765d61d8327deb882cf99 abc123 5 --algo md5"
+             ALGORITHMS: md5, sha1, sha224, sha256, sha384, sha512\n\
+             MASK TOKENS: ?l lowercase ?u uppercase ?d digits ?s symbols ?a alnum ?h hex ?? literal ?\n\
+             \n\
+             EXAMPLES:\n  hashsleuth identify 5f4dcc3b5aa765d61d8327deb882cf99\n  hashsleuth dict 5f4dcc3b5aa765d61d8327deb882cf99 rockyou.txt\n  hashsleuth brute 5f4dcc3b5aa765d61d8327deb882cf99 abc123 5 --algo md5\n  hashsleuth mask ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad '?l?l?l'"
         );
         return;
     }
 
     match args[0].as_str() {
         "identify" => {
-            let hash = args.get(1).expect("usage: hashsleuth identify <hash>");
+            let Some(hash) = args.get(1) else {
+                eprintln!("usage: hashsleuth identify <hash>");
+                std::process::exit(1);
+            };
             let results = identify(hash);
             println!("[*] hash: {hash}");
             for r in &results {
@@ -280,80 +505,39 @@ fn main() {
             }
         }
         "dict" => {
-            let hash = args
-                .get(1)
-                .expect("usage: hashsleuth dict <hash> <wordlist>");
-            let wordlist = args
-                .get(2)
-                .expect("usage: hashsleuth dict <hash> <wordlist>");
-            let mut algo = String::new();
-            let mut i = 3;
-            while i < args.len() {
-                if args[i] == "--algo" {
-                    if let Some(a) = args.get(i + 1) {
-                        algo = a.clone();
-                    }
-                }
-                i += 1;
-            }
-            if algo.is_empty() {
-                let guesses = identify(hash);
-                algo = if hash.len() == 32 {
-                    "md5".into()
-                } else if hash.len() == 40 {
-                    "sha1".into()
-                } else if hash.len() == 64 {
-                    "sha256".into()
-                } else {
-                    eprintln!(
-                        "cannot auto-detect algo for len {}; pass --algo",
-                        hash.len()
-                    );
-                    std::process::exit(1);
-                };
-                println!(
-                    "[*] auto-detected algo: {algo} (from {})",
-                    guesses.first().unwrap_or(&"?".to_string())
-                );
-            }
-            dict_mode(hash, wordlist, &algo);
+            let (Some(hash), Some(wordlist)) = (args.get(1), args.get(2)) else {
+                eprintln!("usage: hashsleuth dict <hash> <wordlist> [--algo ...] [--threads N]");
+                std::process::exit(1);
+            };
+            let (algo, threads) = parse_crack_options(&args, 3, hash);
+            dict_mode(hash, wordlist, &algo, threads);
         }
         "brute" => {
-            let hash = args
-                .get(1)
-                .expect("usage: hashsleuth brute <hash> <charset> <maxlen>");
-            let charset = args
-                .get(2)
-                .expect("usage: hashsleuth brute <hash> <charset> <maxlen>");
-            let maxlen: usize = args
-                .get(3)
-                .and_then(|v| v.parse().ok())
-                .expect("usage: hashsleuth brute <hash> <charset> <maxlen>");
-            let mut algo = String::new();
-            let mut i = 4;
-            while i < args.len() {
-                if args[i] == "--algo" {
-                    if let Some(a) = args.get(i + 1) {
-                        algo = a.clone();
-                    }
-                }
-                i += 1;
-            }
-            if algo.is_empty() {
-                algo = if hash.len() == 32 {
-                    "md5".into()
-                } else if hash.len() == 40 {
-                    "sha1".into()
-                } else if hash.len() == 64 {
-                    "sha256".into()
-                } else {
-                    eprintln!("cannot auto-detect algo; pass --algo");
-                    std::process::exit(1);
-                };
-            }
-            brute_mode(hash, charset, maxlen, &algo);
+            let (Some(hash), Some(charset), Some(maxlen)) = (
+                args.get(1),
+                args.get(2),
+                args.get(3).and_then(|v| v.parse::<usize>().ok()),
+            ) else {
+                eprintln!(
+                    "usage: hashsleuth brute <hash> <charset> <maxlen> [--algo ...] [--threads N]"
+                );
+                std::process::exit(1);
+            };
+            let (algo, threads) = parse_crack_options(&args, 4, hash);
+            brute_mode(hash, charset, maxlen, &algo, threads);
         }
-        other => eprintln!("unknown command: {other}"),
+        "mask" => {
+            let (Some(hash), Some(mask)) = (args.get(1), args.get(2)) else {
+                eprintln!("usage: hashsleuth mask <hash> <mask> [--algo ...] [--threads N]");
+                std::process::exit(1);
+            };
+            let (algo, threads) = parse_crack_options(&args, 3, hash);
+            mask_mode(hash, mask, &algo, threads);
+        }
+        other => {
+            eprintln!("unknown command: {other}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -460,5 +644,53 @@ mod tests {
         let clean = identify("d41d8cd98f00b204e9800998ecf8427e");
         let padded = identify("  d41d8cd98f00b204e9800998ecf8427e \t");
         assert_eq!(padded, clean);
+    }
+
+    #[test]
+    fn sha2_family_matches_known_vectors() {
+        assert_eq!(
+            sha224_hex(b"abc"),
+            "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"
+        );
+        assert_eq!(
+            sha384_hex(b"abc"),
+            "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
+        );
+        assert_eq!(
+            sha512_hex(b"abc"),
+            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+        );
+        assert_eq!(hash_with("sha512", b"abc"), sha512_hex(b"abc"));
+    }
+
+    #[test]
+    fn default_algo_maps_all_lengths() {
+        assert_eq!(default_algo(&"a".repeat(32)), Some("md5"));
+        assert_eq!(default_algo(&"a".repeat(40)), Some("sha1"));
+        assert_eq!(default_algo(&"a".repeat(56)), Some("sha224"));
+        assert_eq!(default_algo(&"a".repeat(64)), Some("sha256"));
+        assert_eq!(default_algo(&"a".repeat(96)), Some("sha384"));
+        assert_eq!(default_algo(&"a".repeat(128)), Some("sha512"));
+        assert_eq!(default_algo("abc"), None);
+    }
+
+    #[test]
+    fn parse_mask_handles_tokens_and_literals() {
+        let p = parse_mask("a?d?l??").unwrap();
+        assert_eq!(p.len(), 4);
+        assert_eq!(p[0], vec!['a']);
+        assert_eq!(p[1].len(), 10);
+        assert_eq!(p[2].len(), 26);
+        assert_eq!(p[3], vec!['?']);
+        assert!(parse_mask("abc?").is_err());
+        assert!(parse_mask("?x").is_err());
+        assert!(parse_mask("").is_err());
+    }
+
+    #[test]
+    fn mask_search_space_is_product_of_sets() {
+        let p = parse_mask("?d?d").unwrap();
+        let total: usize = p.iter().map(|c| c.len()).product();
+        assert_eq!(total, 100);
     }
 }

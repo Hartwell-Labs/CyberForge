@@ -1,17 +1,17 @@
 # CyberForge
 
-Workspace Rust z czterema małymi, jednozadaniowymi narzędziami
-bezpieczeństwa — rozpoznanie sieci, skanowanie web, analiza hashów i inspekcja
-pakietów. Każde narzędzie to osobny binarny plik bez wspólnego runtime;
-wszystko buduje się z głównego katalogu workspace'a.
+Workspace Rust z czterema narzędziami bezpieczeństwa:
 
 ```
 CyberForge/
-├── netrecon/      Asynchroniczny skaner portów TCP + zbieranie banerów + fingerprinting usług
-├── shadowscan/    Skaner podatności web: audyt nagłówków, kontrole TLS, próbniki SQLi/XSS, odkrywanie ścieżek
-├── hashsleuth/    Identyfikator hashów, łamacz słownikowy, brute-force z maską
-└── packeteye/     Analizator przechwyconych pakietów: podgląd na żywo + parsowanie pcap offline ze statystykami protokołów
+├── netrecon/      Skaner portów TCP, banery i fingerprinting, CIDR IPv4 + IPv6
+├── shadowscan/    Skaner web: nagłówki, TLS, próbniki XSS/SQLi, ścieżki
+├── hashsleuth/    Identyfikacja hashów, słownik / brute / maska, rodzina SHA-2
+└── packeteye/     Analiza pcap na żywo i offline, IPv4 + IPv6
 ```
+
+Rust edition 2024, resolver 3, wątki std (bez runtime async). Każda binarka
+ma `--help` i `--version`.
 
 ## Budowanie
 
@@ -20,54 +20,64 @@ cargo build --release
 # binarki: target/release/{netrecon,shadowscan,hashsleuth,packeteye}
 ```
 
-Profil release jest zoptymalizowany pod rozmiar i szybkość: pełne LTO,
-`opt-level = 3`, usuwanie symboli.
+Zależności systemowe (Debian/Ubuntu): `libpcap-dev libssl-dev pkg-config`.
 
 ## Narzędzia
 
 ### netrecon — skaner portów
 
 ```bash
-netrecon <cel> [--ports 1-1000] [--timeout 1000]
+netrecon <cel> [porty] [--threads N] [--timeout MS]
+netrecon 10.0.0.0/24 22,80,443 --json
+netrecon 10.0.0.1 1-1024 --exclude-ports 53,135,139 --output report.json
 ```
 
-- Asynchroniczne skanowanie portów TCP (connect)
-- Zbieranie banerów na otwartych portach
-- Fingerprinting usług
+- Współbieżne skanowanie TCP connect (pula wątków).
+- Zbieranie banerów i rozpoznawanie produktów (nagłówek `Server:`, SSH, SMTP/FTP).
+- Próba HTTP `HEAD` na portach HTTP i nieznanych.
+- CIDR IPv4 (`/8`–`/32`) i IPv6 (`/112`–`/128`).
+- `--top N`, `--exclude-ports`, raport JSON (`--json` / `--output FILE`).
 
 ### shadowscan — skaner web
 
 ```bash
-shadowscan <url>
+shadowscan <url> [--timeout SECS]
+shadowscan https://example.com --cookie 'session=abc' --json
+shadowscan https://example.com --header 'X-API-Key: …' --paths extra.txt --output out.json
 ```
 
-- Audyt nagłówków bezpieczeństwa (`Strict-Transport-Security`, `X-Frame-Options`, CSP, …)
-- Kontrole certyfikatów TLS
-- Próbniki refleksji SQLi / XSS
-- Odkrywanie popularnych ścieżek
+- Audyt nagłówków bezpieczeństwa (HSTS, CSP, XFO, nosniff, COOP, …).
+- Inspekcja certyfikatu TLS, wersji i szyfru.
+- Próbniki reflected XSS i SQLi (sygnatury błędów) na `/?q=` i `/?id=`.
+- Popularne ścieżki + własne z `--paths FILE`.
+- Własne `--header` / `--cookie`, raport JSON z kategorią i ważnością.
 
 ### hashsleuth — analiza hashów
 
 ```bash
-hashsleuth <hash>
-hashsleuth <hash> --dict wordlist.txt
-hashsleuth <hash> --bruteforce --charset abc123 --max-len 6
+hashsleuth identify <hash>
+hashsleuth dict <hash> <wordlist> [--algo ALGO] [--threads N]
+hashsleuth brute <hash> <charset> <maxlen> [--algo ALGO] [--threads N]
+hashsleuth mask <hash> <mask> [--algo ALGO] [--threads N]
 ```
 
-- Identyfikacja typu hasha (MD5, SHA-1, SHA-256, …)
-- Łamanie słownikowe
-- Brute-force z maską i własnymi zestawami znaków
+- Identyfikacja: długości MD5/SHA, bcrypt, crypt, phpass, Django, LDAP.
+- Algorytmy: `md5`, `sha1`, `sha224`, `sha256`, `sha384`, `sha512`.
+- Równoległy słownik, brute-force i maska z `--threads`.
+- Tokeny maski: `?l` małe, `?u` duże, `?d` cyfry, `?s` symbole, `?a` alnum,
+  `?h` hex, `??` dosłowne `?`. Limit przestrzeni: 100 mln kandydatów.
 
 ### packeteye — analiza pakietów
 
 ```bash
-packeteye -i eth0            # przechwytywanie na żywo
-packeteye -r capture.pcap    # analiza pcap offline
+packeteye live <interfejs> [count] [--filter 'BPF'] [--json] [--top N]
+packeteye file <dump.pcap> [--filter 'BPF'] [--json] [--top N]
 ```
 
-- Podgląd pakietów na żywo
-- Parsowanie pcap offline
-- Statystyki per protokół
+- Podgląd na żywo (promisc) i parsowanie pcap offline.
+- Ethernet + IPv4 + IPv6 dla TCP, UDP, ICMP/ICMPv6.
+- Liczniki per IP i per port, SYN/SYNACK TCP.
+- Filtr BPF `--filter`, raport tekstowy lub JSON (`--json`), `--top N`.
 
 ## Uwaga o bezpieczeństwie
 

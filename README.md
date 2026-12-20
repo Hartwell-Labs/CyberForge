@@ -1,194 +1,106 @@
-> **Moved.** This repository now lives at
-> [`Hartwell-Labs/CyberForge`](https://github.com/Hartwell-Labs/CyberForge).
-> GitHub redirects the old address, so old links still work — but a
-> redirect is invisible. Anyone arriving from a bookmark never learns the
-> project moved, or that it is maintained from the organisation rather than
-> from a personal account.
->
-> Copyright and history are unchanged. The repository was transferred, not
-> copied, so every commit, release, tag and issue came with it.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BartoszOsiej/BartoszOsiej/stats/svg/banner-dark.svg" />
-  <img alt="Bartosz Osiej — systems developer, Hartwell Labs" src="https://raw.githubusercontent.com/BartoszOsiej/BartoszOsiej/stats/svg/banner-light.svg" width="100%" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BartoszOsiej/BartoszOsiej/stats/svg/rule-dark.svg" />
-  <img alt="" src="https://raw.githubusercontent.com/BartoszOsiej/BartoszOsiej/stats/svg/rule-light.svg" width="100%" />
-</picture>
-
-<!-- self-hosted animated header: https://github.com/BartoszOsiej/BartoszOsiej -->
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=130&section=header&text=CyberForge&fontSize=32&animation=fadeIn" width="100%" />
-
-<div align="center">
-
-[![Typing SVG](https://readme-typing-svg.demolab.com/?font=JetBrains+Mono&weight=600&size=18&duration=3000&pause=1200&color=58A6FF&center=true&vCenter=true&width=600&height=45&lines=4%20Rust%20security%20tools%20%E2%80%94%20port%20scanner%2C%20web%20scanner%2C%20hash%20cracker%2C%20packet%20analyzer.%20Tokio%20async%2C%20crates.io)](https://github.com/Hartwell-Labs/CyberForge)
-
-</div># 🔒 CyberForge
+# CyberForge
 
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](https://github.com/Hartwell-Labs/CyberForge/blob/main/LICENSE)
-![crates.io](https://img.shields.io/crates/v/netrecon?style=flat-square&label=netrecon&logo=rust)
-![crates.io](https://img.shields.io/crates/v/shadowscan?style=flat-square&label=shadowscan&logo=rust)
-![crates.io](https://img.shields.io/crates/v/hashsleuth?style=flat-square&label=hashsleuth&logo=rust)
-![crates.io](https://img.shields.io/crates/v/packeteye?style=flat-square&label=packeteye&logo=rust)
-![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED?style=flat-square&logo=docker)
+![Rust](https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&logo=rust)
+![Version](https://img.shields.io/badge/version-2.1.0-blue?style=flat-square)
 
-**A Rust workspace of four small, single-purpose security tools — network
-reconnaissance, web scanning, hash analysis, and packet inspection.**
-
-> 🇵🇱 [Wersja polska](README.pl.md) · [Documentation](https://hartwell-labs.pl/CyberForge/)
-
----
-
-## Table of Contents
-
-- [Demo](#-demo)
-- [Tools](#tools)
-- [Quick Start](#quick-start)
-- [Tool Details](#tool-details)
-- [Build](#build)
-- [Docker](#docker)
-- [Security Note](#security-note)
-- [License](#license)
-
----
-
-## 📺 Demo
-
-
-
-<!-- VHS auto-rendered — run: vhs demos/cybersec.tape -->
-
-
-
-![CyberForge Demo](assets/cybersec-demo.gif)
-
-
-
-## Tools
+A Rust workspace of four single-purpose security tools:
 
 ```
 CyberForge/
-├── netrecon/      TCP port scanner + banner grabbing + service fingerprinting
-├── shadowscan/    Web vulnerability scanner: header audit, TLS, SQLi/XSS probes
-├── hashsleuth/    Hash identifier, dictionary cracker, masked brute-forcer
-└── packeteye/     Packet capture analyzer: live sniffing + offline pcap parsing
+├── netrecon/      TCP port scanner, banner / service probe, IPv4 + IPv6 CIDR
+├── shadowscan/    Web scanner: headers, TLS, XSS/SQLi probes, path discovery
+├── hashsleuth/    Hash identifier, dict / brute / mask cracker, SHA-2 family
+└── packeteye/     pcap traffic analyzer: live capture + offline files, IPv4/IPv6
 ```
 
----
+Rust edition 2024, resolver 3, std threads (no async runtime). Every binary
+supports `--help` and `--version`.
 
-## Quick Start
+## Quick start
 
 ```bash
-# Install from crates.io
-cargo install netrecon shadowscan hashsleuth packeteye
-
-# Or build from source
 git clone https://github.com/Hartwell-Labs/CyberForge.git
 cd CyberForge
 cargo build --release
-
-# Binaries: target/release/{netrecon,shadowscan,hashsleuth,packeteye}
+# binaries: target/release/{netrecon,shadowscan,hashsleuth,packeteye}
 ```
 
----
+System build dependencies on Debian/Ubuntu: `libpcap-dev libssl-dev pkg-config`.
 
-## Tool Details
+## Tools
 
-### 🔍 netrecon — Port Scanner
+### netrecon — port scanner
 
 ```bash
-netrecon <target> [--ports 1-1000] [--timeout 1000]
+netrecon <target> [ports] [--threads N] [--timeout MS]
+netrecon 10.0.0.0/24 22,80,443 --json
+netrecon 10.0.0.1 1-1024 --exclude-ports 53,135,139 --output report.json
+netrecon 2001:db8::/126 443 --top 20
 ```
 
-| Feature | Description |
-|---|---|
-| Async TCP scan | Tokio-based concurrent port scanning |
-| Banner grabbing | Reads service banners on open ports |
-| Service fingerprinting | Identifies running services from banners |
+- Concurrent TCP connect scan with worker pool.
+- Banner grabbing and product fingerprinting (`Server:` header, SSH, SMTP/FTP).
+- HTTP `HEAD` probe on HTTP and unknown ports.
+- IPv4 CIDR (`/8`–`/32`) and IPv6 CIDR (`/112`–`/128`).
+- `--top N`, `--exclude-ports`, pretty JSON report (`--json` / `--output FILE`).
 
-### 🕵️ shadowscan — Web Scanner
+### shadowscan — web scanner
 
 ```bash
-shadowscan <url>
+shadowscan <url> [--timeout SECS]
+shadowscan https://example.com --cookie 'session=abc' --json
+shadowscan https://example.com --header 'X-API-Key: …' --paths extra.txt --output out.json
 ```
 
-| Feature | Description |
-|---|---|
-| Header audit | HSTS, X-Frame-Options, CSP, and more |
-| TLS checks | Certificate validity, protocol versions |
-| SQLi/XSS probes | Reflection-based vulnerability detection |
-| Path discovery | Common admin/debug path enumeration |
+- Security header audit (HSTS, CSP, XFO, nosniff, COOP, …).
+- TLS certificate / negotiated version and cipher inspection.
+- Reflected XSS and SQLi error-signature probes on `/?q=` and `/?id=`.
+- Common path discovery plus extra paths from `--paths FILE`.
+- Custom `--header` / `--cookie`, structured JSON report with category and severity.
 
-### 🔑 hashsleuth — Hash Analysis
+### hashsleuth — hash analysis
 
 ```bash
-hashsleuth <hash>
-hashsleuth <hash> --dict wordlist.txt
-hashsleuth <hash> --bruteforce --charset abc123 --max-len 6
+hashsleuth identify <hash>
+hashsleuth dict <hash> <wordlist> [--algo ALGO] [--threads N]
+hashsleuth brute <hash> <charset> <maxlen> [--algo ALGO] [--threads N]
+hashsleuth mask <hash> <mask> [--algo ALGO] [--threads N]
 ```
 
-| Feature | Description |
-|---|---|
-| Type identification | MD5, SHA-1, SHA-256, bcrypt, and more |
-| Dictionary cracking | Wordlist-based attack |
-| Masked brute-force | Custom charsets, configurable length |
+- Identification: MD5/SHA family lengths, bcrypt, crypt, phpass, Django, LDAP.
+- Algorithms: `md5`, `sha1`, `sha224`, `sha256`, `sha384`, `sha512`.
+- Parallel dictionary, brute-force and mask attacks with configurable `--threads`.
+- Mask tokens: `?l` lower, `?u` upper, `?d` digits, `?s` symbols, `?a` alnum,
+  `?h` hex, `??` literal `?`. Search space capped at 100M candidates.
 
-### 📡 packeteye — Packet Analysis
+### packeteye — packet analysis
 
 ```bash
-packeteye -i eth0            # live capture
-packeteye -r capture.pcap    # offline pcap analysis
+packeteye live <iface> [count] [--filter 'BPF'] [--json] [--top N]
+packeteye file <dump.pcap> [--filter 'BPF'] [--json] [--top N]
 ```
 
-| Feature | Description |
-|---|---|
-| Live sniffing | Real-time packet capture on interfaces |
-| Offline parsing | pcap file analysis |
-| Protocol stats | Per-protocol breakdown and statistics |
-
----
-
-## Build
-
-```bash
-cargo build --release
-```
-
-Release profile: full LTO, `opt-level = 3`, symbol stripping — optimized for
-size and speed.
-
----
+- Live capture (promiscuous) and offline pcap parsing.
+- Ethernet + IPv4 + IPv6 parsing for TCP, UDP, ICMP/ICMPv6.
+- Per-IP and per-port counters, TCP SYN/SYNACK counters.
+- tcpdump-style BPF `--filter`, human report or JSON (`--json`), `--top N`.
 
 ## Docker
 
 ```bash
-# Build
-docker build -t CyberForge .
-
-# Run netrecon
-docker run --rm CyberForge netrecon scanme.nmap.org
-
-# Run hashsleuth
-docker run --rm CyberForge hashsleuth 5d41402abc4b2a76b9719d911017c592
+docker build -t cyberforge .
+docker run --rm cyberforge scanme.nmap.org
+docker run --rm --entrypoint shadowscan cyberforge https://example.com
+docker run --rm --entrypoint hashsleuth cyberforge identify 5f4dcc3b5aa765d61d8327deb882cf99
 ```
 
----
-
-## Security Note
+## Security note
 
 These are security tools by design. Use them only on systems and networks you
 own or are explicitly authorized to test. Unauthorized scanning or probing may
 be illegal in your jurisdiction.
 
----
-
 ## License
 
 MIT
-
----

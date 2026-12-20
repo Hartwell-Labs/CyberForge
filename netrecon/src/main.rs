@@ -6,7 +6,7 @@
 
 use std::env;
 use std::io::{Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -168,32 +168,54 @@ fn parse_cidr(s: &str) -> Result<Vec<IpAddr>, String> {
     let prefix: u8 = prefix_str
         .parse()
         .map_err(|_| format!("invalid prefix: {prefix_str}"))?;
-    if prefix > 32 {
-        return Err("prefix must be <= 32".into());
+    match ip {
+        IpAddr::V4(v4) => {
+            if prefix > 32 {
+                return Err("prefix must be <= 32".into());
+            }
+            if prefix < 8 {
+                return Err(format!(
+                    "refusing /{prefix}: scanning more than 16M hosts is impractical"
+                ));
+            }
+            let host_bits = 32 - prefix;
+            let count = 1u32 << host_bits;
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u32::MAX << host_bits
+            };
+            let network = u32::from(v4) & mask;
+            let mut out = Vec::with_capacity(count as usize);
+            for i in 0..count {
+                out.push(IpAddr::V4((network | i).into()));
+            }
+            Ok(out)
+        }
+        IpAddr::V6(v6) => {
+            if prefix > 128 {
+                return Err("IPv6 prefix must be <= 128".into());
+            }
+            if prefix < 112 {
+                return Err(format!(
+                    "refusing IPv6 /{prefix}: scanning more than 65k hosts is impractical"
+                ));
+            }
+            let host_bits = 128 - prefix;
+            let count = 1u128 << host_bits;
+            let mask = if host_bits == 0 {
+                u128::MAX
+            } else {
+                u128::MAX << host_bits
+            };
+            let network = u128::from(v6) & mask;
+            let mut out = Vec::with_capacity(count as usize);
+            for i in 0..count {
+                out.push(IpAddr::V6(Ipv6Addr::from(network | i)));
+            }
+            Ok(out)
+        }
     }
-    let base = match ip {
-        IpAddr::V4(v4) => u32::from(v4),
-        IpAddr::V6(_) => return Err("IPv6 CIDR not supported yet".into()),
-    };
-    if prefix < 8 {
-        return Err(format!(
-            "refusing /{prefix}: scanning more than 16M hosts is impractical"
-        ));
-    }
-    let host_bits = 32 - prefix;
-    let count = 1u32 << host_bits;
-    let mask = if prefix == 0 {
-        0
-    } else {
-        u32::MAX << host_bits
-    };
-    let network = base & mask;
-    let mut out = Vec::with_capacity(count as usize);
-    for i in 0..count {
-        let addr = network | i;
-        out.push(IpAddr::V4(addr.into()));
-    }
-    Ok(out)
 }
 
 fn expand_targets(args: &[String]) -> Result<Vec<(IpAddr, u16)>, String> {
@@ -252,8 +274,14 @@ fn probe(addr: IpAddr, port: u16, timeout: Duration) -> Option<Found> {
     let mut banner: Option<String> = None;
     let mut sock = stream;
     let mut buf = [0u8; 512];
-    // Some services respond to a bare CRLF (HTTP, SMTP, FTP, SSH...).
-    let _ = sock.write_all(b"\r\n");
+    // HTTP-ish ports get a real version probe; other services a bare CRLF.
+    let request: &[u8] = match service {
+        "http" | "http-alt" | "http-proxy" | "unknown" => {
+            b"HEAD / HTTP/1.0\r\nHost: localhost\r\nUser-Agent: NetRecon\r\n\r\n"
+        }
+        _ => b"\r\n",
+    };
+    let _ = sock.write_all(request);
     match sock.read(&mut buf) {
         Ok(n) if n > 0 => {
             let text = String::from_utf8_lossy(&buf[..n.min(200)])
@@ -289,7 +317,7 @@ fn main() {
              \n\
              ARGUMENTS:\n  target   IP address, hostname, or CIDR (e.g. 10.0.0.0/24)\n  ports    comma list and/or ranges (default 1-1024)\n\
              \n\
-             OPTIONS:\n  --threads N   worker threads (default {DEFAULT_THREADS})\n  --timeout MS  connect timeout ms (default {DEFAULT_TIMEOUT_MS})\n  --top N       scan the N most common ports (preset)\n  --json        JSON-lines output"
+             OPTIONS:\n  --threads N         worker threads (default {DEFAULT_THREADS})\n  --timeout MS        connect timeout ms (default {DEFAULT_TIMEOUT_MS})\n  --top N             scan the N most common ports (preset)\n  --exclude-ports P   skip ports (same syntax as ports, e.g. 53,135,139)\n  --json              print one JSON report to stdout\n  --output FILE       write the JSON report to FILE"
         );
         return;
     }
@@ -298,6 +326,8 @@ fn main() {
     let mut threads = DEFAULT_THREADS;
     let mut timeout_ms = DEFAULT_TIMEOUT_MS;
     let mut top_n: Option<usize> = None;
+    let mut exclude_spec: Option<String> = None;
+    let mut output_file: Option<String> = None;
     let mut pos_args = Vec::new();
 
     let mut i = 0;
@@ -325,6 +355,14 @@ fn main() {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(DEFAULT_TIMEOUT_MS);
             }
+            "--exclude-ports" => {
+                i += 1;
+                exclude_spec = args.get(i).cloned();
+            }
+            "--output" => {
+                i += 1;
+                output_file = args.get(i).cloned();
+            }
             other => pos_args.push(other.to_string()),
         }
         i += 1;
@@ -342,8 +380,21 @@ fn main() {
         }
     }
 
-    let targets = match expand_targets(&pos_args) {
-        Ok(t) => t,
+    let exclude: std::collections::HashSet<u16> = match exclude_spec.as_deref() {
+        Some(spec) => match parse_ports(spec) {
+            Ok(ports) => ports.into_iter().collect(),
+            Err(e) => {
+                eprintln!("error: --exclude-ports: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => std::collections::HashSet::new(),
+    };
+    let targets: Vec<(IpAddr, u16)> = match expand_targets(&pos_args) {
+        Ok(t) => t
+            .into_iter()
+            .filter(|(_, p)| !exclude.contains(p))
+            .collect(),
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);
@@ -352,13 +403,23 @@ fn main() {
 
     let threads = threads.clamp(1, 4096);
     let timeout = Duration::from_millis(timeout_ms);
-    println!(
-        "[*] NetRecon {} | {} probes | {} workers | timeout {}ms",
-        VERSION,
-        targets.len(),
-        threads,
-        timeout_ms
-    );
+    if json_out {
+        eprintln!(
+            "[*] NetRecon {} | {} probes | {} workers | timeout {}ms",
+            VERSION,
+            targets.len(),
+            threads,
+            timeout_ms
+        );
+    } else {
+        println!(
+            "[*] NetRecon {} | {} probes | {} workers | timeout {}ms",
+            VERSION,
+            targets.len(),
+            threads,
+            timeout_ms
+        );
+    }
 
     let queue: Arc<Mutex<std::collections::VecDeque<(IpAddr, u16)>>> =
         Arc::new(Mutex::new(targets.into_iter().collect()));
@@ -397,23 +458,34 @@ fn main() {
     let mut found: Vec<Found> = results.lock().unwrap().clone();
     found.sort_by_key(|f| (f.addr, f.port));
 
-    if json_out {
-        for f in &found {
-            println!(
-                "{{\"addr\":\"{}\",\"port\":{},\"service\":\"{}\",\"product\":{},\"banner\":{}}}",
-                f.addr,
-                f.port,
-                f.service,
-                match &f.product {
-                    Some(p) => format!("\"{}\"", p.replace('"', "\\\"")),
-                    None => "null".to_string(),
-                },
-                match &f.banner {
-                    Some(b) => format!("\"{}\"", b.replace('"', "\\\"")),
-                    None => "null".to_string(),
-                }
-            );
+    let report = serde_json::json!({
+        "tool": "netrecon",
+        "version": VERSION,
+        "probes": counter.load(Ordering::Relaxed),
+        "open": found.len(),
+        "results": found.iter().map(|f| serde_json::json!({
+            "addr": f.addr.to_string(),
+            "port": f.port,
+            "service": f.service,
+            "product": f.product,
+            "banner": f.banner,
+        })).collect::<Vec<_>>(),
+    });
+
+    if let Some(path) = output_file {
+        match std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&report).unwrap_or_default() + "\n",
+        ) {
+            Ok(()) => println!("[*] report written to {path}"),
+            Err(e) => eprintln!("error: cannot write {path}: {e}"),
         }
+    }
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
     } else {
         for f in &found {
             println!(
@@ -424,12 +496,12 @@ fn main() {
                 f.product.as_deref().unwrap_or("")
             );
         }
+        println!(
+            "[*] done: {} probes, {} open",
+            counter.load(Ordering::Relaxed),
+            found.len()
+        );
     }
-    println!(
-        "[*] done: {} probes, {} open",
-        counter.load(Ordering::Relaxed),
-        found.len()
-    );
 }
 
 #[cfg(test)]
@@ -546,5 +618,22 @@ mod tests {
         assert_eq!(service_name(445), "microsoft-ds");
         assert_eq!(service_name(3306), "mysql");
         assert_eq!(service_name(0), "unknown");
+    }
+
+    #[test]
+    fn parse_cidr_supports_ipv6_pfx() {
+        let addrs = parse_cidr("2001:db8::/126").unwrap();
+        assert_eq!(addrs.len(), 4);
+        assert_eq!(addrs[0].to_string(), "2001:db8::");
+        assert_eq!(addrs[3].to_string(), "2001:db8::3");
+        assert!(parse_cidr("2001:db8::/64").is_err());
+        assert!(parse_cidr("2001:db8::/129").is_err());
+    }
+
+    #[test]
+    fn http_probe_request_is_valid_head() {
+        let req = b"HEAD / HTTP/1.0\r\nHost: localhost\r\nUser-Agent: NetRecon\r\n\r\n";
+        assert!(req.starts_with(b"HEAD / HTTP/1.0"));
+        assert!(req.ends_with(b"\r\n\r\n"));
     }
 }

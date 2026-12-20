@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -25,7 +25,7 @@ struct ProtoStats {
 struct Summary {
     total: u64,
     bytes: u64,
-    per_ip: HashMap<Ipv4Addr, u64>,
+    per_ip: HashMap<IpAddr, u64>,
     per_port: HashMap<u16, u64>,
     tcp_syn: u64,
     tcp_synack: u64,
@@ -42,38 +42,54 @@ fn analyze_packet(data: &[u8], summary: &mut Summary) {
         return;
     }
     let ethertype = u16::from_be_bytes([data[12], data[13]]);
-    let ip_start = match ethertype {
-        0x0800 => 14,     // IPv4
-        0x86dd => return, // IPv6: skip detailed parse
-        _ => return,
-    };
+    let ip_start = 14usize;
+    let (src, dst, protocol, l4): (IpAddr, IpAddr, u8, usize);
 
-    // IPv4 header.
-    if data.len() < ip_start + 20 {
-        return;
+    match ethertype {
+        0x0800 => {
+            // IPv4 header.
+            if data.len() < ip_start + 20 {
+                return;
+            }
+            let ihl = ((data[ip_start] & 0x0f) as usize) * 4;
+            if ihl < 20 || data.len() < ip_start + ihl {
+                return;
+            }
+            src = IpAddr::V4(Ipv4Addr::new(
+                data[ip_start + 12],
+                data[ip_start + 13],
+                data[ip_start + 14],
+                data[ip_start + 15],
+            ));
+            dst = IpAddr::V4(Ipv4Addr::new(
+                data[ip_start + 16],
+                data[ip_start + 17],
+                data[ip_start + 18],
+                data[ip_start + 19],
+            ));
+            protocol = data[ip_start + 9];
+            l4 = ip_start + ihl;
+        }
+        0x86dd => {
+            // IPv6 header (40 bytes); extension headers are treated as payload.
+            if data.len() < ip_start + 40 {
+                return;
+            }
+            let mut s = [0u8; 16];
+            let mut d = [0u8; 16];
+            s.copy_from_slice(&data[ip_start + 8..ip_start + 24]);
+            d.copy_from_slice(&data[ip_start + 24..ip_start + 40]);
+            src = IpAddr::V6(Ipv6Addr::from(s));
+            dst = IpAddr::V6(Ipv6Addr::from(d));
+            protocol = data[ip_start + 6];
+            l4 = ip_start + 40;
+        }
+        _ => return,
     }
-    let ihl = ((data[ip_start] & 0x0f) as usize) * 4;
-    if ihl < 20 || data.len() < ip_start + ihl {
-        return;
-    }
-    let src = Ipv4Addr::new(
-        data[ip_start + 12],
-        data[ip_start + 13],
-        data[ip_start + 14],
-        data[ip_start + 15],
-    );
-    let dst = Ipv4Addr::new(
-        data[ip_start + 16],
-        data[ip_start + 17],
-        data[ip_start + 18],
-        data[ip_start + 19],
-    );
-    let protocol = data[ip_start + 9];
 
     *summary.per_ip.entry(src).or_insert(0) += 1;
     *summary.per_ip.entry(dst).or_insert(0) += 1;
 
-    let l4 = ip_start + ihl;
     match protocol {
         6 => {
             // TCP
@@ -103,12 +119,46 @@ fn analyze_packet(data: &[u8], summary: &mut Summary) {
             *summary.per_port.entry(sport).or_insert(0) += 1;
             *summary.per_port.entry(dport).or_insert(0) += 1;
         }
-        1 => summary.protocols.icmp += 1,
+        1 | 58 => summary.protocols.icmp += 1,
         _ => summary.protocols.other += 1,
     }
 }
 
-fn print_report(summary: &Summary, label: &str) {
+fn print_report(summary: &Summary, label: &str, json_out: bool, top_n: usize) {
+    let mut ips: Vec<(&IpAddr, &u64)> = summary.per_ip.iter().collect();
+    ips.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let mut ports: Vec<(&u16, &u64)> = summary.per_port.iter().collect();
+    ports.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+
+    if json_out {
+        let report = serde_json::json!({
+            "tool": "packeteye",
+            "version": VERSION,
+            "label": label,
+            "packets": summary.total,
+            "bytes": summary.bytes,
+            "protocols": {
+                "tcp": summary.protocols.tcp,
+                "udp": summary.protocols.udp,
+                "icmp": summary.protocols.icmp,
+                "other": summary.protocols.other,
+            },
+            "tcp_handshakes": {
+                "syn": summary.tcp_syn,
+                "synack": summary.tcp_synack,
+            },
+            "per_ip": summary.per_ip.iter().map(|(ip, c)| (ip.to_string(), *c)).collect::<HashMap<_, _>>(),
+            "per_port": summary.per_port.iter().map(|(p, c)| (p.to_string(), *c)).collect::<HashMap<_, _>>(),
+            "top_talkers": ips.iter().take(top_n).map(|(ip, c)| serde_json::json!({"ip": ip.to_string(), "packets": **c})).collect::<Vec<_>>(),
+            "top_ports": ports.iter().take(top_n).map(|(p, c)| serde_json::json!({"port": **p, "packets": **c})).collect::<Vec<_>>(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
+        return;
+    }
+
     println!("\n=== report: {label} ===");
     println!("packets: {} | bytes: {}", summary.total, summary.bytes);
     println!(
@@ -123,22 +173,24 @@ fn print_report(summary: &Summary, label: &str) {
         summary.tcp_syn, summary.tcp_synack
     );
 
-    let mut ips: Vec<(&Ipv4Addr, &u64)> = summary.per_ip.iter().collect();
-    ips.sort_by(|a, b| b.1.cmp(a.1));
     println!("\ntop talkers (by packets):");
-    for (ip, count) in ips.iter().take(10) {
-        println!("  {ip:>15}  {count}");
+    for (ip, count) in ips.iter().take(top_n) {
+        println!("  {ip:>39}  {count}");
     }
 
-    let mut ports: Vec<(&u16, &u64)> = summary.per_port.iter().collect();
-    ports.sort_by(|a, b| b.1.cmp(a.1));
     println!("\ntop ports (by packets):");
-    for (port, count) in ports.iter().take(15) {
+    for (port, count) in ports.iter().take(top_n) {
         println!("  {port:<6}  {count}");
     }
 }
 
-fn live_mode(iface: &str, count: usize) -> Result<(), String> {
+fn live_mode(
+    iface: &str,
+    count: usize,
+    filter: Option<&str>,
+    json_out: bool,
+    top_n: usize,
+) -> Result<(), String> {
     let mut cap = pcap::Capture::from_device(iface)
         .map_err(|e| format!("cannot open {iface}: {e}"))?
         .promisc(true)
@@ -146,11 +198,20 @@ fn live_mode(iface: &str, count: usize) -> Result<(), String> {
         .timeout(200)
         .open()
         .map_err(|e| format!("cannot open {iface}: {e}"))?;
+    if let Some(f) = filter {
+        cap.filter(f, true)
+            .map_err(|e| format!("invalid BPF filter '{f}': {e}"))?;
+    }
 
     let mut summary = Summary::default();
     let mut seen = 0usize;
-    println!("[*] PacketEye {VERSION} | listening on {iface} (promisc)");
-    println!("[*] Ctrl+C to stop\n");
+    if !json_out {
+        println!("[*] PacketEye {VERSION} | listening on {iface} (promisc)");
+        if let Some(f) = filter {
+            println!("[*] filter: {f}");
+        }
+        println!("[*] Ctrl+C to stop\n");
+    }
     while count == 0 || seen < count {
         match cap.next_packet() {
             Ok(pkt) => {
@@ -164,19 +225,33 @@ fn live_mode(iface: &str, count: usize) -> Result<(), String> {
             }
         }
     }
-    print_report(&summary, &format!("live {iface} ({seen} pkts)"));
+    print_report(
+        &summary,
+        &format!("live {iface} ({seen} pkts)"),
+        json_out,
+        top_n,
+    );
     Ok(())
 }
 
-fn file_mode(path: &str) -> Result<(), String> {
+fn file_mode(path: &str, filter: Option<&str>, json_out: bool, top_n: usize) -> Result<(), String> {
     let mut cap = pcap::Capture::from_file(path).map_err(|e| format!("cannot open {path}: {e}"))?;
+    if let Some(f) = filter {
+        cap.filter(f, true)
+            .map_err(|e| format!("invalid BPF filter '{f}': {e}"))?;
+    }
     let mut summary = Summary::default();
     let mut seen = 0usize;
     while let Ok(pkt) = cap.next_packet() {
         analyze_packet(pkt.data, &mut summary);
         seen += 1;
     }
-    print_report(&summary, &format!("file {path} ({seen} pkts)"));
+    print_report(
+        &summary,
+        &format!("file {path} ({seen} pkts)"),
+        json_out,
+        top_n,
+    );
     Ok(())
 }
 
@@ -190,23 +265,51 @@ fn main() {
         println!(
             "PacketEye {VERSION} — pcap traffic analyzer\n\
              \n\
-             USAGE:\n  packeteye live <iface> [count]   capture live (count=0 for infinite)\n  packeteye file <dump.pcap>        parse offline capture\n\
+             USAGE:\n  packeteye live <iface> [count] [options]   capture live (count=0 for infinite)\n  packeteye file <dump.pcap> [options]       parse offline capture\n\
              \n\
-             EXAMPLES:\n  sudo packeteye live eth0\n  packeteye file capture.pcap\n  sudo packeteye live wlan0 1000"
+             OPTIONS:\n  --filter 'BPF'   tcpdump-style filter, e.g. 'tcp port 443' or 'host 10.0.0.1'\n  --json           print a JSON report\n  --top N          number of top talkers/ports to show (default 10)\n\
+             \n\
+             EXAMPLES:\n  sudo packeteye live eth0\n  packeteye file capture.pcap --json\n  sudo packeteye live wlan0 1000 --filter 'tcp or udp'\n  packeteye file dump.pcap --filter 'ip6' --top 5"
         );
         return;
     }
 
-    let result = match args[0].as_str() {
-        "live" => {
-            let iface = args.get(1).expect("usage: packeteye live <iface> [count]");
-            let count = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(0);
-            live_mode(iface, count)
+    let command = args[0].as_str();
+    let mut positional: Vec<String> = Vec::new();
+    let mut filter: Option<String> = None;
+    let mut json_out = false;
+    let mut top_n = 10usize;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--filter" => {
+                i += 1;
+                filter = args.get(i).cloned();
+            }
+            "--json" => json_out = true,
+            "--top" => {
+                i += 1;
+                if let Some(n) = args.get(i).and_then(|v| v.parse::<usize>().ok()) {
+                    top_n = n.max(1);
+                }
+            }
+            other => positional.push(other.to_string()),
         }
-        "file" => {
-            let path = args.get(1).expect("usage: packeteye file <dump.pcap>");
-            file_mode(path)
-        }
+        i += 1;
+    }
+
+    let result = match command {
+        "live" => match positional.first() {
+            Some(iface) => {
+                let count = positional.get(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+                live_mode(iface, count, filter.as_deref(), json_out, top_n)
+            }
+            None => Err("usage: packeteye live <iface> [count]".into()),
+        },
+        "file" => match positional.first() {
+            Some(path) => file_mode(path, filter.as_deref(), json_out, top_n),
+            None => Err("usage: packeteye file <dump.pcap>".into()),
+        },
         other => Err(format!("unknown command: {other}")),
     };
 
@@ -255,7 +358,10 @@ mod tests {
         assert_eq!(s.tcp_syn, 1);
         assert_eq!(s.tcp_synack, 0);
         assert_eq!(s.protocols.tcp, 1);
-        assert_eq!(s.per_ip.get(&Ipv4Addr::new(10, 0, 0, 1)), Some(&1));
+        assert_eq!(
+            s.per_ip.get(&IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
+            Some(&1)
+        );
         assert_eq!(s.per_port.get(&80), Some(&1));
         assert_eq!(s.bytes, tcp_syn_frame().len() as u64);
     }
@@ -333,15 +439,53 @@ mod tests {
         assert_eq!(s.per_ip.len(), 0); // no L3 parse
     }
 
+    fn ipv6_tcp_syn_frame() -> Vec<u8> {
+        let mut pkt = Vec::new();
+        pkt.extend_from_slice(&[0u8; 6]); // dst MAC
+        pkt.extend_from_slice(&[0u8; 6]); // src MAC
+        pkt.extend_from_slice(&[0x86, 0xdd]); // EtherType IPv6
+        // IPv6 header (40 bytes): version/tc/flow, payload len, next=TCP, hop limit.
+        pkt.extend_from_slice(&[0x60, 0x00, 0x00, 0x00]);
+        pkt.extend_from_slice(&[0x00, 0x14]); // payload length 20
+        pkt.push(6); // next header: TCP
+        pkt.push(64); // hop limit
+        let src: Ipv6Addr = "2001:db8::1".parse().unwrap();
+        let dst: Ipv6Addr = "2001:db8::2".parse().unwrap();
+        pkt.extend_from_slice(&src.octets());
+        pkt.extend_from_slice(&dst.octets());
+        // TCP SYN header.
+        pkt.extend_from_slice(&[0x30, 0x39]); // sport 12345
+        pkt.extend_from_slice(&[0x01, 0xbb]); // dport 443
+        pkt.extend_from_slice(&[0u8; 4]);
+        pkt.extend_from_slice(&[0u8; 4]);
+        pkt.push(0x50);
+        pkt.push(0x02);
+        pkt.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        pkt
+    }
+
     #[test]
-    fn ipv6_frames_are_counted_as_total_but_not_parsed() {
-        let mut pkt = tcp_syn_frame();
-        pkt[12] = 0x86;
-        pkt[13] = 0xdd; // EtherType IPv6
+    fn ipv6_frames_are_parsed() {
+        let mut s = Summary::default();
+        analyze_packet(&ipv6_tcp_syn_frame(), &mut s);
+        assert_eq!(s.total, 1);
+        assert_eq!(s.protocols.tcp, 1);
+        assert_eq!(s.tcp_syn, 1);
+        assert_eq!(s.per_port.get(&443), Some(&1));
+        assert_eq!(s.per_port.get(&12345), Some(&1));
+        let src: IpAddr = "2001:db8::1".parse().unwrap();
+        let dst: IpAddr = "2001:db8::2".parse().unwrap();
+        assert_eq!(s.per_ip.get(&src), Some(&1));
+        assert_eq!(s.per_ip.get(&dst), Some(&1));
+    }
+
+    #[test]
+    fn truncated_ipv6_is_ignored_safely() {
+        let mut pkt = ipv6_tcp_syn_frame();
+        pkt.truncate(30);
         let mut s = Summary::default();
         analyze_packet(&pkt, &mut s);
         assert_eq!(s.total, 1);
-        assert_eq!(s.protocols.other, 0); // skipped without classification
         assert_eq!(s.per_ip.len(), 0);
     }
 }

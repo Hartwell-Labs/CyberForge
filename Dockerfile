@@ -1,5 +1,5 @@
 # ── Stage 1: Build ──
-FROM rust:1.88-bookworm AS builder
+FROM rust:1.99-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpcap-dev libssl-dev pkg-config && \
     rm -rf /var/lib/apt/lists/*

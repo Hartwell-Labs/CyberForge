@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::env;
 use std::net::Ipv4Addr;
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Default, Clone, Debug)]
 struct ProtoStats {
@@ -182,6 +182,10 @@ fn file_mode(path: &str) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "-V" || a == "--version") {
+        println!("PacketEye {VERSION}");
+        return;
+    }
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         println!(
             "PacketEye {VERSION} — pcap traffic analyzer\n\
@@ -222,7 +226,7 @@ mod tests {
         pkt.extend_from_slice(&[0u8; 6]); // dst MAC
         pkt.extend_from_slice(&[0u8; 6]); // src MAC
         pkt.extend_from_slice(&[0x08, 0x00]); // EtherType IPv4
-                                              // IPv4 header (20 bytes, IHL=5, protocol=6 TCP).
+        // IPv4 header (20 bytes, IHL=5, protocol=6 TCP).
         pkt.push(0x45); // version + IHL
         pkt.push(0x00); // DSCP/ECN
         pkt.extend_from_slice(&[0x00, 0x2c]); // total length
@@ -232,7 +236,7 @@ mod tests {
         pkt.extend_from_slice(&[0x00, 0x00]); // checksum (ignored)
         pkt.extend_from_slice(&[10, 0, 0, 1]); // src IP
         pkt.extend_from_slice(&[10, 0, 0, 2]); // dst IP
-                                               // TCP header (20 bytes), SYN flag set.
+        // TCP header (20 bytes), SYN flag set.
         pkt.extend_from_slice(&[0x30, 0x39]); // sport 12345
         pkt.extend_from_slice(&[0x00, 0x50]); // dport 80
         pkt.extend_from_slice(&[0u8; 4]); // seq
@@ -299,7 +303,7 @@ mod tests {
     fn udp_is_counted_with_ports() {
         let mut pkt = tcp_syn_frame();
         pkt[14 + 9] = 17; // protocol -> UDP
-                          // Replace the TCP header with an 8-byte UDP header: sport 12345, dport 53.
+        // Replace the TCP header with an 8-byte UDP header: sport 12345, dport 53.
         pkt[14 + 20] = 0x30;
         pkt[14 + 21] = 0x39;
         pkt[14 + 22] = 0x00;

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use ureq::Agent;
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // Security headers worth checking.
 const SECURITY_HEADERS: &[(&str, &str)] = &[
@@ -302,6 +302,10 @@ fn path_discovery(agent: &Agent, base: &str, findings: &mut Vec<String>) {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "-V" || a == "--version") {
+        println!("ShadowScan {VERSION}");
+        return;
+    }
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         println!(
             "ShadowScan {VERSION} — web vulnerability scanner\n\

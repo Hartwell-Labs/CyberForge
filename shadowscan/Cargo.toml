@@ -1,10 +1,11 @@
 [package]
-repository = "https://github.com/Hartwell-Labs/CyberForge"
 name = "shadowscan"
-version = "1.0.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Web vulnerability scanner: headers audit, TLS checks, SQLi/XSS reflection probes, path discovery"
-license = "MIT"
 
 [dependencies]
 ureq = "3.4"

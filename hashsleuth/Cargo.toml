@@ -1,10 +1,11 @@
 [package]
-repository = "https://github.com/Hartwell-Labs/CyberForge"
 name = "hashsleuth"
-version = "1.0.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Hash identifier, dictionary cracker, and masked brute-forcer"
-license = "MIT"
 
 [dependencies]
 md5 = "0.8"

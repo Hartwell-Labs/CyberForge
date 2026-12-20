@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify.sh — one-command supply-chain verification for cybersec-tools releases.
+# verify.sh — one-command supply-chain verification for CyberForge releases.
 #
 #   ./verify.sh v0.4.5
 #

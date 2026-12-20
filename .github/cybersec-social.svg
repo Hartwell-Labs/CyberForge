@@ -13,7 +13,7 @@
   <rect x="40" y="40" width="1200" height="560" rx="16" fill="none" stroke="url(#accent)" stroke-width="2" opacity="0.3"/>
   
   <text x="640" y="180" font-family="monospace" font-size="80" fill="url(#accent)" text-anchor="middle">🔒</text>
-  <text x="640" y="280" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="bold" fill="#f0f6fc" text-anchor="middle">Cybersec Tools</text>
+  <text x="640" y="280" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="bold" fill="#f0f6fc" text-anchor="middle">CyberForge</text>
   <text x="640" y="340" font-family="monospace" font-size="28" fill="#8b949e" text-anchor="middle">Rust · Tokio · Security Suite</text>
   
   <rect x="180" y="380" width="180" height="48" rx="24" fill="#1f6feb" opacity="0.2"/>

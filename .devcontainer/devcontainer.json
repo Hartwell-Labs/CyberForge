@@ -1,5 +1,5 @@
 {
-  "name": "cybersec-tools",
+  "name": "CyberForge",
   "image": "mcr.microsoft.com/devcontainers/rust:1",
   "features": {
     "ghcr.io/devcontainers/features/git:1": {},

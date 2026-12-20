@@ -1,9 +1,10 @@
 [package]
-repository = "https://github.com/Hartwell-Labs/CyberForge"
 name = "netrecon"
-version = "1.0.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Asynchronous TCP port scanner with banner grabbing and service fingerprinting"
-license = "MIT"
 
 [dependencies]

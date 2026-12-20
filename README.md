@@ -20,13 +20,13 @@
 
 <!-- self-hosted animated header: https://github.com/BartoszOsiej/BartoszOsiej -->
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=130&section=header&text=cybersec-tools&fontSize=32&animation=fadeIn" width="100%" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=130&section=header&text=CyberForge&fontSize=32&animation=fadeIn" width="100%" />
 
 <div align="center">
 
 [![Typing SVG](https://readme-typing-svg.demolab.com/?font=JetBrains+Mono&weight=600&size=18&duration=3000&pause=1200&color=58A6FF&center=true&vCenter=true&width=600&height=45&lines=4%20Rust%20security%20tools%20%E2%80%94%20port%20scanner%2C%20web%20scanner%2C%20hash%20cracker%2C%20packet%20analyzer.%20Tokio%20async%2C%20crates.io)](https://github.com/Hartwell-Labs/CyberForge)
 
-</div># 🔒 Cybersec Tools
+</div># 🔒 CyberForge
 
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust)
@@ -65,14 +65,14 @@ reconnaissance, web scanning, hash analysis, and packet inspection.**
 
 
 
-![Cybersec Tools Demo](assets/cybersec-demo.gif)
+![CyberForge Demo](assets/cybersec-demo.gif)
 
 
 
 ## Tools
 
 ```
-cybersec-tools/
+CyberForge/
 ├── netrecon/      TCP port scanner + banner grabbing + service fingerprinting
 ├── shadowscan/    Web vulnerability scanner: header audit, TLS, SQLi/XSS probes
 ├── hashsleuth/    Hash identifier, dictionary cracker, masked brute-forcer
@@ -89,7 +89,7 @@ cargo install netrecon shadowscan hashsleuth packeteye
 
 # Or build from source
 git clone https://github.com/Hartwell-Labs/CyberForge.git
-cd cybersec-tools
+cd CyberForge
 cargo build --release
 
 # Binaries: target/release/{netrecon,shadowscan,hashsleuth,packeteye}
@@ -168,13 +168,13 @@ size and speed.
 
 ```bash
 # Build
-docker build -t cybersec-tools .
+docker build -t CyberForge .
 
 # Run netrecon
-docker run --rm cybersec-tools netrecon scanme.nmap.org
+docker run --rm CyberForge netrecon scanme.nmap.org
 
 # Run hashsleuth
-docker run --rm cybersec-tools hashsleuth 5d41402abc4b2a76b9719d911017c592
+docker run --rm CyberForge hashsleuth 5d41402abc4b2a76b9719d911017c592
 ```
 
 ---

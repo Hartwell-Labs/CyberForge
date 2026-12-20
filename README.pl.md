@@ -1,4 +1,4 @@
-# Cybersec Tools
+# CyberForge
 
 Workspace Rust z czterema małymi, jednozadaniowymi narzędziami
 bezpieczeństwa — rozpoznanie sieci, skanowanie web, analiza hashów i inspekcja
@@ -6,7 +6,7 @@ pakietów. Każde narzędzie to osobny binarny plik bez wspólnego runtime;
 wszystko buduje się z głównego katalogu workspace'a.
 
 ```
-cybersec-tools/
+CyberForge/
 ├── netrecon/      Asynchroniczny skaner portów TCP + zbieranie banerów + fingerprinting usług
 ├── shadowscan/    Skaner podatności web: audyt nagłówków, kontrole TLS, próbniki SQLi/XSS, odkrywanie ścieżek
 ├── hashsleuth/    Identyfikator hashów, łamacz słownikowy, brute-force z maską

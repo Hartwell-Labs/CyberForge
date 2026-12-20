@@ -1,4 +1,4 @@
-# Contributing to Cybersec Tools
+# Contributing to CyberForge
 
 Thanks for your interest in improving these security tools!
 
@@ -6,7 +6,7 @@ Thanks for your interest in improving these security tools!
 
 ```bash
 git clone https://github.com/Hartwell-Labs/CyberForge.git
-cd cybersec-tools
+cd CyberForge
 cargo build --release
 cargo test
 ```

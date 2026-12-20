@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-const VERSION: &str = "1.1.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
 const DEFAULT_THREADS: usize = 128;
 const BANNER_READ_MS: u64 = 1_500;
@@ -40,11 +40,7 @@ fn top_ports(n: usize) -> Vec<u16> {
 /// SSH `banner-proto` prefix, FTP greeting).
 fn product_from_banner(banner: &str) -> Option<String> {
     let banner = banner.trim();
-    if let Some(rest) = banner
-        .strip_prefix("HTTP/1.")
-        .or(banner.strip_prefix("HTTP/"))
-    {
-        let _ = rest;
+    if banner.starts_with("HTTP/1.") || banner.starts_with("HTTP/") {
         if let Some(idx) = banner.find("Server:") {
             let server = banner[idx + 7..]
                 .lines()
@@ -281,6 +277,10 @@ fn probe(addr: IpAddr, port: u16, timeout: Duration) -> Option<Found> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "-V" || a == "--version") {
+        println!("netrecon {VERSION}");
+        return;
+    }
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         println!(
             "NetRecon {VERSION} — concurrent TCP port scanner with banner grabbing\n\
@@ -372,19 +372,21 @@ fn main() {
         let counter = counter.clone();
         let results = results.clone();
         let total = total.clone();
-        handles.push(thread::spawn(move || loop {
-            let next = {
-                let mut q = queue.lock().unwrap();
-                q.pop_front()
-            };
-            let (addr, port) = match next {
-                Some(x) => x,
-                None => break,
-            };
-            counter.fetch_add(1, Ordering::Relaxed);
-            if let Some(found) = probe(addr, port, timeout) {
-                total.fetch_add(1, Ordering::Relaxed);
-                results.lock().unwrap().push(found);
+        handles.push(thread::spawn(move || {
+            loop {
+                let next = {
+                    let mut q = queue.lock().unwrap();
+                    q.pop_front()
+                };
+                let (addr, port) = match next {
+                    Some(x) => x,
+                    None => break,
+                };
+                counter.fetch_add(1, Ordering::Relaxed);
+                if let Some(found) = probe(addr, port, timeout) {
+                    total.fetch_add(1, Ordering::Relaxed);
+                    results.lock().unwrap().push(found);
+                }
             }
         }));
     }

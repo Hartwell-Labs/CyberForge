@@ -8,12 +8,12 @@
 use std::env;
 use std::fs;
 use std::io::BufRead;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Instant;
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Identify the hash algorithm from its encoding and length.
 fn identify(hash: &str) -> Vec<String> {
@@ -255,6 +255,10 @@ fn brute_mode(target: &str, charset: &str, max_len: usize, algo: &str) {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "-V" || a == "--version") {
+        println!("HashSleuth {VERSION}");
+        return;
+    }
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         println!(
             "HashSleuth {VERSION} — hash identification & password cracking\n\
@@ -363,7 +367,9 @@ mod tests {
         assert!(md5.iter().any(|s| s.contains("MD5")), "{md5:?}");
         let sha256 = identify("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert!(sha256.iter().any(|s| s.contains("SHA256")), "{sha256:?}");
-        let sha512 = identify("cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e");
+        let sha512 = identify(
+            "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+        );
         // 128 hex chars -> SHA512 family.
         assert!(sha512.iter().any(|s| s.contains("SHA512")), "{sha512:?}");
     }
@@ -437,12 +443,16 @@ mod tests {
     #[test]
     fn phpass_uppercase_markers_are_recognized() {
         // WordPress ($P$) and Drupal ($H$) markers must both match.
-        assert!(identify("$P$B5EhV6fL9pVlT7q8zYyGxJ3m2rWvU0k1")
-            .iter()
-            .any(|s| s.contains("phpass")));
-        assert!(identify("$H$B5EhV6fL9pVlT7q8zYyGxJ3m2rWvU0k1")
-            .iter()
-            .any(|s| s.contains("phpass")));
+        assert!(
+            identify("$P$B5EhV6fL9pVlT7q8zYyGxJ3m2rWvU0k1")
+                .iter()
+                .any(|s| s.contains("phpass"))
+        );
+        assert!(
+            identify("$H$B5EhV6fL9pVlT7q8zYyGxJ3m2rWvU0k1")
+                .iter()
+                .any(|s| s.contains("phpass"))
+        );
     }
 
     #[test]

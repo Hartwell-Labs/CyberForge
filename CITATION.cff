@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "CyberForge"
-abstract: "A Rust offensive-security toolkit: port scanner, web scanner, hash cracker and packet analyzer, shipped as separate crates (netrecon, shadowscan, hashsleuth, packeteye)."
+abstract: "A Rust offensive-security toolkit: port scanner, web scanner, hash cracker and packet analyzer, with a ratatui TUI, public library APIs and separate crates (netrecon, shadowscan, hashsleuth, packeteye, cyberforge)."
 type: software
 authors:
   - family-names: Osiej
@@ -16,5 +16,5 @@ keywords:
   - scanner
   - rust
   - cryptography
-version: "2.1.0"
+version: "2.2.0"
 date-released: "2026-12-20"

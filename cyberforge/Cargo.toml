@@ -1,0 +1,27 @@
+[package]
+name = "cyberforge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CyberForge — terminal UI and Rust API facade for the offline offensive-security toolkit"
+readme = "README.md"
+keywords = ["security", "tui", "port-scanner", "hash", "pcap"]
+categories = ["command-line-utilities", "security"]
+
+[lib]
+name = "cyberforge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cyberforge"
+path = "src/main.rs"
+
+[dependencies]
+netrecon = { path = "../netrecon", version = "2.2.0" }
+shadowscan = { path = "../shadowscan", version = "2.2.0" }
+hashsleuth = { path = "../hashsleuth", version = "2.2.0" }
+packeteye = { path = "../packeteye", version = "2.2.0" }
+ratatui = "0.30"
+num_cpus = "1.17"

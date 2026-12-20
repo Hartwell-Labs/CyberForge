@@ -16,8 +16,9 @@ COPY --from=builder /src/target/release/netrecon /usr/local/bin/
 COPY --from=builder /src/target/release/packeteye /usr/local/bin/
 COPY --from=builder /src/target/release/shadowscan /usr/local/bin/
 COPY --from=builder /src/target/release/hashsleuth /usr/local/bin/
+COPY --from=builder /src/target/release/cyberforge /usr/local/bin/
 RUN chmod +x /usr/local/bin/netrecon /usr/local/bin/packeteye \
-    /usr/local/bin/shadowscan /usr/local/bin/hashsleuth
+    /usr/local/bin/shadowscan /usr/local/bin/hashsleuth /usr/local/bin/cyberforge
 RUN useradd -m sec
 USER sec
 ENTRYPOINT ["netrecon"]

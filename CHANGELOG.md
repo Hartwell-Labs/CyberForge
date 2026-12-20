@@ -2,6 +2,22 @@
 
 All notable changes to CyberForge are documented in this file.
 
+## [2.2.0] - 2026-12-20
+
+### Added
+- **TUI (`cyberforge`)**: ratatui + crossterm console with dark theme, Overview
+  cards, tool tabs, editable forms, background jobs, spinner, colored results,
+  scrolling and F1 help. Supports NetRecon, ShadowScan, HashSleuth
+  (identify/dictionary/mask) and PacketEye (file/live).
+- **Public Rust API**: each tool crate now exposes a library
+  (`netrecon::scan`, `shadowscan::scan`, `hashsleuth::{crack_dict,crack_brute,crack_mask}`,
+  `packeteye::{analyze_file,analyze_live,analyze_packet,Summary}`).
+- New `cyberforge` crate: API facade re-exporting all four crates + TUI binary.
+
+### Changed
+- Tool CLIs now call the library API; behavior kept compatible.
+- Workspace version 2.2.0; docs, Docker image and product page updated.
+
 ## [2.1.0] - 2026-12-20
 
 ### Added

@@ -2,20 +2,66 @@
 
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&logo=rust)
-![Version](https://img.shields.io/badge/version-2.1.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.2.0-blue?style=flat-square)
 
-A Rust workspace of four single-purpose security tools:
+A Rust workspace of four focused security tools, a polished terminal UI
+(`cyberforge`) and a public Rust API for every tool:
 
 ```
 CyberForge/
 ├── netrecon/      TCP port scanner, banner / service probe, IPv4 + IPv6 CIDR
 ├── shadowscan/    Web scanner: headers, TLS, XSS/SQLi probes, path discovery
 ├── hashsleuth/    Hash identifier, dict / brute / mask cracker, SHA-2 family
-└── packeteye/     pcap traffic analyzer: live capture + offline files, IPv4/IPv6
+├── packeteye/     pcap traffic analyzer: live capture + offline files, IPv4/IPv6
+└── cyberforge/    TUI console + API facade re-exporting the four tool crates
 ```
 
 Rust edition 2024, resolver 3, std threads (no async runtime). Every binary
 supports `--help` and `--version`.
+
+## TUI
+
+```bash
+cargo install cyberforge --version 2.2.0
+cyberforge
+```
+
+Dark ratatui console with Overview cards, NetRecon / ShadowScan / HashSleuth /
+PacketEye tabs, editable forms, background jobs, spinner, colored results and
+help overlay (`F1`). Keys: `Tab` switch tool, `↑↓` fields, `←→` mode/algo,
+`Enter` run, `PgUp/PgDn` scroll, `Ctrl+U` clear field, `Ctrl+C` quit.
+
+## Rust API
+
+```rust
+use cyberforge::{netrecon, shadowscan, hashsleuth, packeteye};
+
+// Port scan
+let report = netrecon::scan(
+    "127.0.0.1",
+    "22,80,443",
+    &netrecon::ScanOptions::default(),
+)?;
+for f in report.results { println!("{}:{} {}", f.addr, f.port, f.service); }
+
+// Hash mask crack
+let hit = hashsleuth::crack_mask(
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "?l?l?l",
+    "sha256",
+    4,
+)?;
+
+// Offline pcap analysis with a BPF filter
+let summary = packeteye::analyze_file("capture.pcap", Some("tcp"))?;
+
+// Web scan
+let web = shadowscan::scan("https://example.com", &shadowscan::ScanOptions::default());
+```
+
+Each tool crate is also usable directly: `netrecon::scan`, `shadowscan::scan`,
+`hashsleuth::{identify, crack_dict, crack_brute, crack_mask}`,
+`packeteye::{analyze_file, analyze_live, analyze_packet, Summary}`.
 
 ## Quick start
 
@@ -93,6 +139,7 @@ docker build -t cyberforge .
 docker run --rm cyberforge scanme.nmap.org
 docker run --rm --entrypoint shadowscan cyberforge https://example.com
 docker run --rm --entrypoint hashsleuth cyberforge identify 5f4dcc3b5aa765d61d8327deb882cf99
+docker run --rm -it --entrypoint cyberforge cyberforge
 ```
 
 ## Security note

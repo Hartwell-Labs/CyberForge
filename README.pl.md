@@ -13,6 +13,30 @@ CyberForge/
 Rust edition 2024, resolver 3, wątki std (bez runtime async). Każda binarka
 ma `--help` i `--version`.
 
+## TUI
+
+```bash
+cargo install cyberforge --version 2.2.0
+cyberforge
+```
+
+Ciemny interfejs ratatui: karty przeglądu, zakładki NetRecon / ShadowScan /
+HashSleuth / PacketEye, edytowalne formularze, zadania w tle, spinner, kolorowe
+wyniki i pomoc (`F1`). Klawisze: `Tab` zmiana narzędzia, `↑↓` pola, `←→`
+tryb/algorytm, `Enter` uruchom, `PgUp/PgDn` przewijanie, `Ctrl+U` czyść pole,
+`Ctrl+C` wyjście.
+
+## API Rust
+
+Każdy crate ma bibliotekę:
+- `netrecon::scan(target, ports, &ScanOptions)` → `ScanReport`
+- `shadowscan::scan(url, &ScanOptions)` → `ScanReport` z `Finding`
+- `hashsleuth::{identify, hash_with, crack_dict, crack_brute, crack_mask}`
+- `packeteye::{analyze_file, analyze_live, analyze_packet, Summary}`
+
+Facade: `cyberforge::{netrecon, shadowscan, hashsleuth, packeteye}` oraz
+`scan_ports`, `scan_web`, `crack_mask`, `analyze_file`.
+
 ## Budowanie
 
 ```bash
